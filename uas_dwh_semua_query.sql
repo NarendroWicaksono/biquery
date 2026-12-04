@@ -375,3 +375,45 @@ FROM ML.PREDICT(
 );
 
 SELECT * FROM gold.hasil_prediksi_retur ORDER BY probabilitas_retur DESC LIMIT 20;
+
+-- ============================================================
+-- FILE: sql/08_inventaris_dan_arima.sql (ditambahkan 4 Des 2026)
+-- Urutan demo: jalankan bagian ini setelah 07_bqml.
+-- Inventaris dataset + model ARIMA_PLUS (pendapatan Complete per bulan).
+-- ============================================================
+-- Inventaris dataset Bronze, Silver, Gold
+SELECT table_schema, table_name, table_type
+FROM `praktikum-dwh-naren.bronze.INFORMATION_SCHEMA.TABLES`
+UNION ALL
+SELECT table_schema, table_name, table_type
+FROM `praktikum-dwh-naren.silver.INFORMATION_SCHEMA.TABLES`
+UNION ALL
+SELECT table_schema, table_name, table_type
+FROM `praktikum-dwh-naren.gold.INFORMATION_SCHEMA.TABLES`
+ORDER BY table_schema, table_name;
+
+-- Latih model ARIMA_PLUS (hasil terverifikasi 4 Des 2026: AIC terbaik 1778,38)
+CREATE OR REPLACE MODEL `praktikum-dwh-naren.gold.model_pendapatan_arima`
+OPTIONS(
+  model_type = 'ARIMA_PLUS',
+  time_series_timestamp_col = 'bulan',
+  time_series_data_col = 'pendapatan'
+) AS
+SELECT
+  bulan,
+  SUM(pendapatan) AS pendapatan
+FROM `praktikum-dwh-naren.gold.penjualan_bulanan`
+GROUP BY bulan
+ORDER BY bulan;
+
+-- Evaluasi model
+SELECT *
+FROM ML.EVALUATE(MODEL `praktikum-dwh-naren.gold.model_pendapatan_arima`);
+
+-- Ramal 6 bulan ke depan (Jan-Jun 2027), simpan ke Gold
+CREATE OR REPLACE TABLE `praktikum-dwh-naren.gold.prediksi_pendapatan_bulanan` AS
+SELECT *
+FROM ML.FORECAST(
+  MODEL `praktikum-dwh-naren.gold.model_pendapatan_arima`,
+  STRUCT(6 AS horizon, 0.95 AS confidence_level)
+);
